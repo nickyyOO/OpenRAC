@@ -1451,7 +1451,9 @@ constexpr int kRows = options_menu::kPauseRowsShown;
 constexpr int kItemText = 0x7D00;
 constexpr int kTitleText = kItemText + OPENRAC_UI_PAUSE_ITEMS_MAX;
 constexpr int kRowText = kTitleText + 1;
-constexpr int kAllTexts = kRowText + 2 * kRows - kItemText;
+// The Options hint box's line for each item: its page's title.
+constexpr int kHintText = kRowText + 2 * kRows;
+constexpr int kAllTexts = kHintText + OPENRAC_UI_PAUSE_ITEMS_MAX - kItemText;
 static_assert(kTextFirst + kTexts <= kItemText && kItemText + kAllTexts <= 0x7D80);
 // The row widget's list: its cursor (its rows at +0x34); a row's bytes and its int's value at rest.
 constexpr gaddr kCursorAt = 0x38;
@@ -1671,7 +1673,10 @@ void update(const openrac_front_end& fe) {
         std::memset(G(p.texts), 0, kTextBytes * kAllTexts);
     }
     for (int i = 0; i < count; ++i) {
-        put(kItemText + i, mods::ui_pause_item(i)->label);
+        const mods::UiPauseItem* it = mods::ui_pause_item(i);
+        const mods::UiPage* page = mods::ui_page(it->page);
+        put(kItemText + i, it->label);
+        put(kHintText + i, page != nullptr && !page->title.empty() ? page->title : it->label);
     }
     const gaddr menu = OPENRAC_DATA(fe.page_menu);
     const gaddr current = word(menu + kCurrent);
@@ -2045,6 +2050,10 @@ void filter_pad(std::uint16_t& buttons) {
 
 int pause_item_text(int index) {
     return pause::kItemText + index;
+}
+
+int pause_hint_text(int index) {
+    return pause::kHintText + index;
 }
 
 int pause_title_text() {

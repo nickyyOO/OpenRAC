@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -205,7 +206,18 @@ const char* g_gyro = "off";  // the "gyro" setting
 
 bool g_low_latency = true;  // the "mouse_low_latency" setting
 
+// What the mod set (set_setting), read back in its place.
+std::map<std::string, std::string> g_written;
+
+const std::string* written(const char* key) {
+    const auto it = g_written.find(key);
+    return it != g_written.end() ? &it->second : nullptr;
+}
+
 int setting_bool(openrac_mod*, const char* key) {
+    if (const std::string* w = written(key)) {
+        return *w == "true" ? 1 : 0;
+    }
     if (std::strcmp(key, "key_prompts") == 0) {
         return g_prompts ? 1 : 0;
     }
@@ -226,6 +238,9 @@ std::vector<const char*> g_mods;
 double g_sensitivity = 1.0;
 
 double setting_float(openrac_mod*, const char* key) {
+    if (const std::string* w = written(key)) {
+        return std::stod(*w);
+    }
     if (std::strcmp(key, "mouse_sensitivity") == 0) {
         return g_sensitivity;
     }
@@ -251,6 +266,9 @@ double setting_float(openrac_mod*, const char* key) {
 
 // The bindings as the manifest's defaults, as the port hands a setting the player left alone.
 const char* setting_string(openrac_mod*, const char* key) {
+    if (const std::string* w = written(key)) {
+        return w->c_str();
+    }
     for (const kbm::ActionInfo& a : kbm::kActions) {
         if (std::strcmp(a.key, key) == 0) {
             return a.fallback;
@@ -402,6 +420,130 @@ void host_capture_mouse(openrac_mod*, int capture) {
     g_capture = capture;
 }
 
+// The port refuses Going Commando's own settings in Ratchet & Clank (the manifest's "games").
+bool rac2_only(const char* key) {
+    for (const char* k :
+         {"aim_toggle", "aim_sensitivity", "aim_vignette", "strafe_fire", "dodge", "weapon_last"}) {
+        if (std::strcmp(k, key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int set_bool(openrac_mod*, const char* key, int value) {
+    if (rac2_only(key)) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+    g_written[key] = value != 0 ? "true" : "false";
+    return OPENRAC_HOOK_OK;
+}
+
+int set_int(openrac_mod*, const char* key, std::int64_t value) {
+    if (rac2_only(key)) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+    g_written[key] = std::to_string(value);
+    return OPENRAC_HOOK_OK;
+}
+
+int set_float(openrac_mod*, const char* key, double value) {
+    if (rac2_only(key)) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+    g_written[key] = std::to_string(value);
+    return OPENRAC_HOOK_OK;
+}
+
+int set_string(openrac_mod*, const char* key, const char* value) {
+    if (rac2_only(key)) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+    g_written[key] = value;
+    return OPENRAC_HOOK_OK;
+}
+
+// The mod's pages of the pause menu (openrac_api.ui_page ...): each page's callback, flags and what
+// it last showed; the pause menu's row; the page opened last, the question asked last and the cursor
+// set last.
+struct Page {
+    openrac_ui_fn fn = nullptr;
+    void* user = nullptr;
+    std::uint32_t flags = 0;
+    std::string title;
+    std::vector<std::string> labels;
+    std::vector<std::vector<std::string>> choices;
+    std::vector<std::uint32_t> chosen;
+};
+
+std::vector<Page> g_pages;
+std::string g_pause_item;
+int g_pause_page = -1;
+int g_opened = -2;
+int g_cursor = -1;
+std::string g_question;
+
+int host_ui_page(openrac_mod*, std::uint32_t flags, openrac_ui_fn fn, void* user) {
+    g_pages.push_back(Page{fn, user, flags, {}, {}, {}, {}});
+    return static_cast<int>(g_pages.size()) - 1;
+}
+
+int host_ui_pause_item(openrac_mod*, const char* label, int page) {
+    g_pause_item = label;
+    g_pause_page = page;
+    return OPENRAC_HOOK_OK;
+}
+
+int host_ui_set(openrac_mod*, int page, const openrac_ui_content* c) {
+    Page& p = g_pages.at(static_cast<std::size_t>(page));
+    p.title = c->title;
+    p.labels.clear();
+    p.choices.clear();
+    p.chosen.clear();
+    for (std::uint32_t i = 0; i < c->item_count; ++i) {
+        p.labels.emplace_back(c->items[i].label);
+        std::vector<std::string> values;
+        for (std::uint32_t k = 0; k < c->items[i].choice_count; ++k) {
+            values.emplace_back(c->items[i].choices[k]);
+        }
+        p.choices.push_back(values);
+        p.chosen.push_back(c->items[i].choice);
+    }
+    return OPENRAC_HOOK_OK;
+}
+
+int host_ui_open(openrac_mod*, int page) {
+    g_opened = page;
+    return OPENRAC_HOOK_OK;
+}
+
+int host_ui_confirm(openrac_mod*, int, const char* question, std::uint32_t) {
+    g_question = question;
+    return OPENRAC_HOOK_OK;
+}
+
+int host_ui_cursor(openrac_mod*, int, int item) {
+    g_cursor = item;
+    return item;
+}
+
+int host_ui_sound(openrac_mod*, int) {
+    return OPENRAC_HOOK_OK;
+}
+
+// An event of page `page`: its kind, item, value and tag.
+void page_event(int page, std::uint32_t kind, int item = -1, int value = 0, std::uint32_t tag = 0) {
+    openrac_ui_event e{};
+    e.size = sizeof e;
+    e.kind = kind;
+    e.item = item;
+    e.value = value;
+    e.tag = tag;
+    e.cursor = item;
+    const Page& p = g_pages.at(static_cast<std::size_t>(page));
+    p.fn(p.user, page, &e);
+}
+
 openrac_api make_api() {
     openrac_api api{};
     api.size = sizeof api;
@@ -434,6 +576,17 @@ openrac_api make_api() {
     api.on_settings = host_on_settings;
     api.mod_count = host_mod_count;
     api.mod_entry = host_mod_entry;
+    api.setting_set_bool = set_bool;
+    api.setting_set_int = set_int;
+    api.setting_set_float = set_float;
+    api.setting_set_string = set_string;
+    api.ui_page = host_ui_page;
+    api.ui_pause_item = host_ui_pause_item;
+    api.ui_set = host_ui_set;
+    api.ui_open = host_ui_open;
+    api.ui_confirm = host_ui_confirm;
+    api.ui_cursor = host_ui_cursor;
+    api.ui_sound = host_ui_sound;
     return api;
 }
 
@@ -872,6 +1025,171 @@ void gyro_camera() {
 
 // The game's fonts (key_prompts.h) in the test's memory: the Cross cell shows Space while the
 // keyboard and mouse are in use, the game's own again on the gamepad or with the setting off.
+// The Escape key's code.
+int controls_escape() {
+    return 0x29;
+}
+
+// The pause menu's Keyboard page (pause_pages.hpp) in Ratchet & Clank, its row as narrow as the
+// Options list: the settings every
+// game has, no Aim and combat page, pages of keys without Going Commando's dodge and last weapon;
+// a sensitivity the launcher set off the steps is shown as it is; the Modern preset sets only this
+// game's keys and is known again; a key taken presses nothing until let go; the reset asks first.
+void pause_pages() {
+    constexpr int kKeyJ = 13, kKeyW = 26, kKeyEnter = 40, kKeyTab = 43;
+    static openrac_api api;
+    g_pages.clear();
+    g_written.clear();
+    g_pause_page = -1;
+    g_version = "ntsc";
+    g_sensitivity = 9.8;  // off the page's steps (0.1 to 3.0)
+    api = make_api();
+    CHECK(openrac::keyboard_mouse::load(&api, reinterpret_cast<openrac_mod*>(1)) == 0);
+    CHECK(g_pause_item == "Keyboard" && g_pause_page >= 0);
+    const int main_page = g_pause_page;
+    const Page& m = g_pages[static_cast<std::size_t>(main_page)];
+    // Shown at once: the Options list's hint reads its title.
+    CHECK(m.title == "Keyboard and mouse");
+    const std::vector<std::string> rows = {
+        "Device",
+        "Mouse sensitivity",
+        "Vertical sensitivity",
+        "Invert vertical",
+        "Camera tilt",
+        "Key icons",
+        "Keys",
+        "Change keys",
+        "Reset to defaults",
+    };
+    CHECK(m.labels == rows);
+    CHECK(m.choices[1][m.chosen[1]] == "9.8" && m.choices[1].size() == 31);
+    CHECK(m.choices[2][m.chosen[2]] == "1.0" && m.choices[6][m.chosen[6]] == "Default");
+    // One step down from 9.8: the last step, 3.0.
+    page_event(main_page, OPENRAC_UI_CHANGE, 1, 29);
+    CHECK(std::abs(std::stod(g_written["mouse_sensitivity"]) - 3.0) < 1e-6);
+    g_sensitivity = 1.0;
+    g_written.erase("mouse_sensitivity");
+
+    // Modern: Ratchet & Clank's own keys only, and the page knows it again.
+    page_event(main_page, OPENRAC_UI_CHANGE, 6, 3);
+    CHECK(g_written["aim"] == "MouseRight" && g_written["quick_select"] == "MouseMiddle");
+    CHECK(g_written["wrench"] == "KeyF" && g_written["strafe"].empty());
+    CHECK(!g_written.contains("dodge") && !g_written.contains("weapon_last"));
+    CHECK(!g_written.contains("strafe_fire"));
+    CHECK(m.choices[6][m.chosen[6]] == "Modern");
+    page_event(main_page, OPENRAC_UI_CHANGE, 6, 0);
+    CHECK(g_written["aim"].empty() && m.choices[6][m.chosen[6]] == "Default");
+
+    // Change keys, then Moving: no Dodge; Weapons: no Last weapon.
+    page_event(main_page, OPENRAC_UI_CHOOSE, 7);
+    const int keys_page = g_opened;
+    page_event(keys_page, OPENRAC_UI_SHOW);
+    CHECK(g_pages[static_cast<std::size_t>(keys_page)].labels.size() == 4);
+    page_event(keys_page, OPENRAC_UI_CHOOSE, 2);
+    const int weapons = g_opened;
+    page_event(weapons, OPENRAC_UI_SHOW);
+    const Page& w = g_pages[static_cast<std::size_t>(weapons)];
+    CHECK(w.labels.size() == 10 && w.labels[9] == "Prev. weapon: Wheel up");
+    page_event(keys_page, OPENRAC_UI_CHOOSE, 0);
+    const int moving = g_opened;
+    page_event(moving, OPENRAC_UI_SHOW);
+    const Page& k = g_pages[static_cast<std::size_t>(moving)];
+    CHECK(k.labels.size() == 9 && k.labels[5] == "Jump: Space" && k.labels[8].starts_with("R2: "));
+    // Past the rows (a choose the port would never send): nothing taken.
+    page_event(moving, OPENRAC_UI_CHOOSE, 9);
+    CHECK(k.labels[5] == "Jump: Space");
+
+    // In the pause menu: Jump chosen with Enter, which is not taken while held; then Tab, the map's
+    // key, is Jump's alone, and presses nothing (not Select, which would close the menu) while it
+    // is held on, nor Cross; let go and pressed again it is Jump's Cross.
+    at<std::int32_t>(disc().level_mode) = 3;
+    page_event(moving, OPENRAC_UI_CHOOSE, 5);
+    CHECK(k.labels[5].find("press a key") != std::string::npos);
+    tick();
+    press(kKeyEnter);
+    CHECK(read_pad().buttons() == 0xFFFF);
+    page_event(moving, OPENRAC_UI_FRAME);
+    tick();
+    page_event(moving, OPENRAC_UI_FRAME);
+    tick();
+    press(kKeyTab);
+    CHECK(read_pad().buttons() == 0xFFFF);
+    page_event(moving, OPENRAC_UI_FRAME);
+    CHECK(g_written["jump"] == "Tab" && g_written["map"] == "KeyM");
+    CHECK(k.labels[5] == "Jump: Tab" && g_cursor == 5);
+    tick();
+    hold(kKeyTab);
+    CHECK(read_pad().buttons() == 0xFFFF);
+    tick();
+    read_pad();
+    tick();
+    press(kKeyTab);
+    CHECK(read_pad().held(kbm::kCross));
+
+    // W for Jump: Move forward loses it and reads None.
+    page_event(moving, OPENRAC_UI_CHOOSE, 5);
+    tick();
+    read_pad();
+    page_event(moving, OPENRAC_UI_FRAME);
+    tick();
+    press(kKeyW);
+    read_pad();
+    page_event(moving, OPENRAC_UI_FRAME);
+    CHECK(g_written["jump"] == "KeyW" && g_written["move_forward"].empty());
+    CHECK(k.labels[0] == "Move forward: None");
+
+    // Escape while a key is taken keeps it and stays (and goes back no further once let go).
+    page_event(moving, OPENRAC_UI_CHOOSE, 5);
+    tick();
+    read_pad();
+    page_event(moving, OPENRAC_UI_FRAME);
+    tick();
+    press(controls_escape());
+    read_pad();
+    page_event(moving, OPENRAC_UI_FRAME);
+    CHECK(k.labels[5] == "Jump: W" && g_written["jump"] == "KeyW");
+    tick();
+    hold(controls_escape());
+    CHECK(!read_pad().held(kbm::kTriangle));
+    // Triangle (the pad's, the page's own back) while one is taken keeps it too; else goes back.
+    page_event(moving, OPENRAC_UI_CHOOSE, 5);
+    g_opened = -2;
+    page_event(moving, OPENRAC_UI_BACK);
+    CHECK(k.labels[5] == "Jump: W" && g_opened == -2);
+    page_event(moving, OPENRAC_UI_BACK);
+    CHECK(g_opened == OPENRAC_UI_GO_BACK);
+    // A page shown again takes no key.
+    page_event(moving, OPENRAC_UI_CHOOSE, 1);
+    page_event(moving, OPENRAC_UI_HIDE);
+    page_event(moving, OPENRAC_UI_SHOW);
+    CHECK(k.labels[1] == "Move back: S");
+    tick();
+    press(kKeyJ);
+    page_event(moving, OPENRAC_UI_FRAME);
+    CHECK(g_written["move_back"] == "KeyS");
+
+    // The player's own keys: a preset asks first; No keeps them.
+    page_event(main_page, OPENRAC_UI_SHOW);
+    CHECK(m.choices[6][m.chosen[6]] == "Custom");
+    g_question.clear();
+    page_event(main_page, OPENRAC_UI_CHANGE, 6, 2);
+    CHECK(g_question == "Your keys as Left-handed?");
+    page_event(main_page, OPENRAC_UI_ANSWER, -1, 0, 2u);
+    CHECK(g_written["jump"] == "KeyW" && m.choices[6][m.chosen[6]] == "Custom");
+    // The reset asks, and puts it all back: no Going Commando setting written.
+    g_question.clear();
+    page_event(main_page, OPENRAC_UI_CHOOSE, 8);
+    CHECK(!g_question.empty());
+    page_event(main_page, OPENRAC_UI_ANSWER, -1, 1, 1u);
+    CHECK(g_written["jump"] == "Space" && g_written["move_forward"] == "KeyW");
+    CHECK(g_written["prompt_device"] == "auto" && g_written["key_prompts"] == "true");
+    CHECK(!g_written.contains("aim_toggle") && !g_written.contains("strafe_fire"));
+    CHECK(m.choices[6][m.chosen[6]] == "Default");
+
+    at<std::int32_t>(disc().level_mode) = 0;
+    g_written.clear();
+}
+
 void prompts() {
     const kbm_disc& d = disc();
     constexpr std::uint32_t kBank = 0x001A0000u;
@@ -1505,6 +1823,7 @@ void run() {
     }
     g_mods.clear();
 
+    pause_pages();
     prompts();
 }
 

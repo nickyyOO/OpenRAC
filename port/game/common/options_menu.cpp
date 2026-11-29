@@ -710,8 +710,9 @@ std::uint32_t text(int id) {
  * widget wraps or stops), which steps the setting, and the int goes back to 1. "Video" goes into a
  * copy of the Options list's items after Sound, put in the list each time the game gives it its own,
  * as on the title's Options page, and the hint box's texts and the picture box's entries get one for
- * Video too (both are read by the list's index). The mods' items (openrac_api.ui_pause_item) follow
- * Video, each opening a page made as Video's, whose rows mod_ui.cpp fills. Made again for each level
+ * Video too (both are read by the list's index). The mods' items (openrac_api.ui_pause_item, the
+ * port's Keyb. and Mouse first) follow Camera, where the game keeps its other settings, each
+ * opening a page made as Video's, whose rows mod_ui.cpp fills. Made again for each level
  * program (each has its own menu data). */
 namespace pause_page {
 
@@ -734,7 +735,8 @@ struct Made {
     gaddr items_for = 0;  // the game's Options items these were made from
     gaddr items = 0, page = 0, list = 0, rows = 0, values = 0;
     std::vector<Rows> mods;  // the mods' items' pages, in their order
-    int extra = 1;           // the items after Sound: Video's and the mods'
+    int extra = 1;           // the port's items: Video's and the mods'
+    std::vector<int> order;  // what each item of the list is (pause_options::list_order)
 
     gaddr hints_for = 0, hints = 0;  // the Options hint box's texts by item, with Video's
     gaddr pictures_for = 0, pictures = 0;  // the Options picture stream's entries by item, with Video's
@@ -833,6 +835,21 @@ Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
     return r;
 }
 
+// The list's order (pause_options::list_order) for the game's `count` items with Camera and Sound
+// (0 when missing) among them, and the port's items.
+std::vector<int> order_of(gaddr items, int count, gaddr camera, gaddr sound) {
+    const auto index = [&](gaddr it) {
+        return it != 0 ? static_cast<int>((it - items) / page::kItemBytes) : -1;
+    };
+    std::vector<int> order(static_cast<std::size_t>(count + m.extra));
+    order.resize(
+        static_cast<std::size_t>(
+            pause_options::list_order(count, index(sound), index(camera), m.extra - 1, order.data())
+        )
+    );
+    return order;
+}
+
 void make(gaddr items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(items, &camera, &sound);
@@ -861,31 +878,40 @@ void make(gaddr items) {
         );
     }
     m.extra = 1 + mods_count;
-    // The items: the game's, and Video after Sound (before Camera when there is no Sound), then the
-    // mods'.
-    const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
-    const int before = static_cast<int>((after - items) / page::kItemBytes) + 1;
-    m.items = openrac_guest_static(page::kItemBytes * static_cast<gaddr>(count + 1 + m.extra));
-    std::memcpy(G(m.items), G(items), page::kItemBytes * static_cast<gaddr>(before));
-    for (int e = 0; e < m.extra; ++e) {
-        const gaddr item = m.items + page::kItemBytes * static_cast<gaddr>(before + e);
+    // The items: the game's, Video after Sound (before Camera when there is no Sound), the mods'
+    // after Camera (pause_options::list_order), and the end item.
+    m.order = order_of(items, count, camera, sound);
+    const int rows = static_cast<int>(m.order.size());
+    m.items = openrac_guest_static(page::kItemBytes * static_cast<gaddr>(rows + 1));
+    for (int r = 0; r < rows; ++r) {
+        const int what = m.order[static_cast<std::size_t>(r)];
+        const gaddr item = m.items + page::kItemBytes * static_cast<gaddr>(r);
+        if (what >= 0) {
+            std::memcpy(
+                G(item), G(items + page::kItemBytes * static_cast<gaddr>(what)), page::kItemBytes
+            );
+            continue;
+        }
+        const int mod = pause_options::kRowMod - what;
         std::memcpy(G(item), G(camera), page::kItemBytes);
-        GREF(std::int16_t, item) =
-            static_cast<std::int16_t>(e == 0 ? page::kTextVideo : mod_ui::pause_item_text(e - 1));
+        GREF(std::int16_t, item) = static_cast<std::int16_t>(
+            what == pause_options::kRowVideo ? page::kTextVideo : mod_ui::pause_item_text(mod)
+        );
         GREF(std::uint32_t, item + 4) =
-            e == 0 ? m.page : m.mods[static_cast<std::size_t>(e - 1)].page;
+            what == pause_options::kRowVideo ? m.page : m.mods[static_cast<std::size_t>(mod)].page;
     }
     std::memcpy(
-        G(m.items + page::kItemBytes * static_cast<gaddr>(before + m.extra)),
-        G(items + page::kItemBytes * static_cast<gaddr>(before)),
-        page::kItemBytes * static_cast<gaddr>(count - before + 1)
-    );  // with the end item
+        G(m.items + page::kItemBytes * static_cast<gaddr>(rows)),
+        G(items + page::kItemBytes * static_cast<gaddr>(count)),
+        page::kItemBytes
+    );
     m.top = 0;
 }
 
 // ---- Menu navigation ----
 
-// The hint box's list with Video's hint at Video's place (and the mods' items' after it), in place of the game's while ours is shown.
+// The hint box's list in the list's order (Video's hint for Video, a mod's item's page title for
+// it), in place of the game's while ours is shown.
 void hints(gaddr options_page, gaddr game_items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(game_items, &camera, &sound);
@@ -895,26 +921,23 @@ void hints(gaddr options_page, gaddr game_items) {
     }
     const gaddr list = GREF(std::uint32_t, screen + 0x34);
     if (m.hints_for != list) {
-        const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
-        const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
+        const int rows = static_cast<int>(m.order.size());
         m.hints_for = list;
-        m.hints = openrac_guest_static(4 * static_cast<gaddr>(count + 1 + m.extra));
-        std::memcpy(G(m.hints), G(list), 4 * static_cast<gaddr>(before));
-        GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before)) = page::kTextVideo + 2;
-        for (int e = 1; e < m.extra; ++e) {  // a mod's item: its label
-            GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before + e)) =
-                mod_ui::pause_item_text(e - 1);
+        m.hints = openrac_guest_static(4 * static_cast<gaddr>(rows + 1));
+        for (int r = 0; r < rows; ++r) {
+            const int what = m.order[static_cast<std::size_t>(r)];
+            GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(r)) =
+                what >= 0 ? GREF(std::int32_t, list + 4 * static_cast<gaddr>(what))
+                : what == pause_options::kRowVideo
+                    ? page::kTextVideo + 2
+                    : mod_ui::pause_hint_text(pause_options::kRowMod - what);
         }
-        std::memcpy(
-            G(m.hints + 4 * static_cast<gaddr>(before + m.extra)),
-            G(list + 4 * static_cast<gaddr>(before)),
-            4 * static_cast<gaddr>(count - before + 1)
-        );
+        GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(rows)) = 0;
     }
     GREF(std::uint32_t, screen + 0x34) = m.hints;
 }
 
-// The picture box's entries with an empty one at Video's place (and the mods' items'), in place of the game's while ours
+// The picture box's entries in the list's order, an empty one for the port's items, in place of the game's while ours
 // is shown: the stream reads entries[selected] of the list (pause_options.h, options_stream).
 void pictures(gaddr options_page, gaddr list, gaddr game_items) {
     gaddr camera = 0, sound = 0;
@@ -926,17 +949,14 @@ void pictures(gaddr options_page, gaddr list, gaddr game_items) {
     }
     const gaddr entries = GREF(std::uint32_t, screen + pause_options::kStreamEntries);
     if (m.pictures_for != entries) {
-        const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
-        const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
+        const int rows = static_cast<int>(m.order.size());
         m.pictures_for = entries;
-        m.pictures = openrac_guest_static(
-            pause_options::kStreamEntryBytes * static_cast<gaddr>(count + m.extra)
-        );
-        pause_options::entries_with_extra(
+        m.pictures =
+            openrac_guest_static(pause_options::kStreamEntryBytes * static_cast<gaddr>(rows));
+        pause_options::entries_in_order(
             static_cast<const std::uint32_t*>(G(entries)),
-            count,
-            before,
-            m.extra,
+            m.order.data(),
+            rows,
             static_cast<std::uint32_t*>(G(m.pictures))
         );
     }

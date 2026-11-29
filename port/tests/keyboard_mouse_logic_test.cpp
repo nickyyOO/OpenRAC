@@ -1064,6 +1064,18 @@ void manifest(const char* path) {
         CHECK(ours == theirs);
     }
 
+    // The settings a game lacks are those the manifest gives to the other game only.
+    for (std::size_t at = text.find("\"key\": \""); at != std::string::npos;
+         at = text.find("\"key\": \"", at + 1)) {
+        const std::size_t from = at + 8;
+        const std::string key = text.substr(from, text.find('"', from) - from);
+        const std::string object = text.substr(at, text.find('}', at) - at);
+        const bool rac2_only = object.find("\"games\"") != std::string::npos
+                               && object.find("\"rac1\"") == std::string::npos;
+        CHECK(kbm::controls::game_has("rac2", key));
+        CHECK(kbm::controls::game_has("rac1", key) == !rac2_only);
+    }
+
     // The page's own defaults are the manifest's.
     for (const kbm::controls::PresetValue& v : kbm::controls::kPageDefaults) {
         const std::size_t at = text.find(std::string("\"key\": \"") + v.key + "\"");

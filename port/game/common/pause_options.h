@@ -114,4 +114,43 @@ inline void entries_with_video(
     entries_with_extra(game, count, before, 1, out);
 }
 
+// The port's Options list, row by row: the game's items (their index), Video after Sound (before
+// Camera when there is no Sound) and the mods' items after Camera, where the game keeps its other
+// settings (the list has no Controls item). `sound` and `camera` are the game's items' indexes, -1
+// when missing. Writes count + 1 + mods rows to `out`, each kRowVideo, kRowMod - j for mod item j,
+// or the game's index, and returns how many.
+constexpr int kRowVideo = -1;
+constexpr int kRowMod = -2;
+
+inline int list_order(int count, int sound, int camera, int mods, int* out) {
+    int o = 0;
+    for (int i = 0; i < count; ++i) {
+        if (i == camera && sound < 0) {
+            out[o++] = kRowVideo;
+        }
+        out[o++] = i;
+        if (i == sound) {
+            out[o++] = kRowVideo;
+        }
+        if (i == camera) {
+            for (int j = 0; j < mods; ++j) {
+                out[o++] = kRowMod - j;
+            }
+        }
+    }
+    return o;
+}
+
+// The stream's entries for a list in `order` (list_order, `rows` of it): the game's entry for its
+// items, an empty one (no sectors: the stream reads nothing and keeps the picture it has) for the
+// port's. `out` holds 2 * rows words.
+inline void entries_in_order(
+    const std::uint32_t* game, const int* order, int rows, std::uint32_t* out
+) {
+    for (int r = 0; r < rows; ++r) {
+        out[2 * r] = order[r] >= 0 ? game[2 * order[r]] : 0;
+        out[2 * r + 1] = order[r] >= 0 ? game[2 * order[r] + 1] : 0;
+    }
+}
+
 }  // namespace openrac::frontend::pause_options

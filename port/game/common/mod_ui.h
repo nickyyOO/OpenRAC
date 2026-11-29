@@ -75,6 +75,8 @@ inline void pause_scroll(int& top, std::int32_t& cursor, int count, int rows) {
 // for options_menu.cpp's pages; the strings are text()'s.
 int pause_item_text(int index);
 int pause_title_text();
+// The Options hint box's line of the mods' pause item `index`: its page's title.
+int pause_hint_text(int index);
 int pause_row_text();
 
 // Once a tick, after the game's: the main menu's items, the page on the screen, its input and its

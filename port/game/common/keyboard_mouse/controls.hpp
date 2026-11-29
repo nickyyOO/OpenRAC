@@ -24,6 +24,38 @@
 
 namespace kbm::controls {
 
+// ---- The games ----
+
+// Whether the game `game` ("rac1", "rac2") has the setting `key`: Going Commando alone has the aim's
+// and the combat's settings, the dodge and the last weapon (the manifest's "games", a test checks
+// it). The port refuses another game's setting.
+inline bool game_has(std::string_view game, std::string_view key) {
+    constexpr std::string_view kGoingCommando[] = {
+        "aim_toggle",
+        "aim_sensitivity",
+        "aim_vignette",
+        "strafe_fire",
+        "dodge",
+        "weapon_last",
+    };
+
+    if (game == "rac2") {
+        return true;
+    }
+
+    for (const std::string_view k : kGoingCommando) {
+        if (k == key) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+inline bool game_has(std::string_view game, Action a) {
+    return game_has(game, kActions[static_cast<std::size_t>(a)].key);
+}
+
 // ---- The presets ----
 
 // One setting a preset sets: its key and its value's text.
@@ -116,20 +148,23 @@ inline std::string_view preset_text(const Preset& p, Action a) {
 }
 
 // The preset every action's binds are as, and each setting of kPresetSettings (its text from
-// `setting(key)`), or -1 for none (the player's own).
+// `setting(key)`), or -1 for none (the player's own). Only what game `game` has counts.
 template <class Setting>
-int preset_matching(const Bindings& b, Setting&& setting) {
+int preset_matching(const Bindings& b, Setting&& setting, std::string_view game = "rac2") {
     for (std::size_t p = 0; p < kPresets.size(); ++p) {
         bool all = true;
 
         for (int a = 0; a < kActionCount && all; ++a) {
+            const auto action = static_cast<Action>(a);
             Binds want;
-            all = parse_binds(preset_text(kPresets[p], static_cast<Action>(a)), want)
-                  && want == b.of(static_cast<Action>(a));
+            all = !game_has(game, action)
+                  || (parse_binds(preset_text(kPresets[p], action), want) && want == b.of(action));
         }
 
         for (const PresetValue& s : kPresetSettings) {
-            all = all && setting(std::string_view(s.key)) == preset_setting(kPresets[p], s.key);
+            all = all
+                  && (!game_has(game, s.key)
+                      || setting(std::string_view(s.key)) == preset_setting(kPresets[p], s.key));
         }
 
         if (all) {

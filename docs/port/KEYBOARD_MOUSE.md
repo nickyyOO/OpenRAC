@@ -106,10 +106,11 @@ keyboard the movement keys show as ZQSD.
 ## Changing the controls
 
 In the game (the port's menu, on the key under Escape: Controls, *Keyboard and
-mouse* tab) or in the launcher (Mods, Built in). In Going Commando the pause menu
-has them too (Options, *Keyboard and mouse*: the device, the mouse, the key
-icons, a preset, an *Aim and combat* page, every key and a reset; choose an
-action, then press its new key, Escape keeps the old one).
+mouse* tab) or in the launcher (Mods, Built in). The pause menu has them too
+(Options, *Keyb. and Mouse*: the device, the mouse, the key icons, a preset,
+every key and a reset; Going Commando adds an *Aim and combat* page). Choose an
+action, then press its new key. Escape keeps the old one. In Ratchet & Clank the
+row sits under Camera; in Going Commando above Controls.
 Gyro settings sit on the game's *Gamepad* tab and the launcher's *Gyro* tab. The
 Controls tab opens on the device you used last. Changes apply at once. They are
 saved as
@@ -159,7 +160,9 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 2. Add addresses for **every** version of the game. CI checks this
    (`port/tools/versionmap/test_kbm_discs.py`).
 3. Turn the follow camera with `kbm::turn_orbit`.
-4. List it in `port/game/<game>/built_in_mods.cpp` and add a test.
+4. Add the pause menu's pages with `kbm::PausePages` (`pause_pages.hpp`), and
+   zero the pad while `keys_quiet()` says a key is being taken.
+5. List it in `port/game/<game>/built_in_mods.cpp` and add a test.
 
 The pad must not change: RAM must match with and without `--no-mods` on a pad
 route.

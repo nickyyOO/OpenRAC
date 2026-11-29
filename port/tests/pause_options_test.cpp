@@ -14,8 +14,12 @@
 
 namespace {
 
+using openrac::frontend::pause_options::entries_in_order;
 using openrac::frontend::pause_options::entries_with_extra;
 using openrac::frontend::pause_options::entries_with_video;
+using openrac::frontend::pause_options::kRowMod;
+using openrac::frontend::pause_options::kRowVideo;
+using openrac::frontend::pause_options::list_order;
 using openrac::frontend::pause_options::options_list;
 using openrac::frontend::pause_options::options_stream;
 
@@ -107,5 +111,26 @@ int main() {
     for (int i = 0; i < 14; ++i) {
         CHECK(none[i] == game[i]);
     }
+    // The port's list: Video after Sound, the mods' items (the keyboard and mouse's first) after
+    // Camera; ten rows, each picture its item's, the port's rows' empty.
+    int order[10] = {};
+    CHECK(list_order(7, 3, 4, 2, order) == 10);
+    const int want_order[] = {0, 1, 2, 3, kRowVideo, 4, kRowMod, kRowMod - 1, 5, 6};
+    for (int i = 0; i < 10; ++i) {
+        CHECK(order[i] == want_order[i]);
+    }
+    std::uint32_t ordered[20] = {};
+    entries_in_order(game, order, 10, ordered);
+    const std::uint32_t want_ordered[] = {0x1359, 7, 0x1360, 7, 0x1367, 7, 0x136E, 6, 0,      0,
+                                          0x1374, 7, 0,      0, 0,      0, 0x137B, 8, 0x1383, 6};
+    for (int i = 0; i < 20; ++i) {
+        CHECK(ordered[i] == want_ordered[i]);
+    }
+    // No Sound: Video before Camera, the mods after it.
+    int no_sound[8] = {};
+    CHECK(list_order(6, -1, 3, 1, no_sound) == 8);
+    CHECK(
+        no_sound[3] == kRowVideo && no_sound[4] == 3 && no_sound[5] == kRowMod && no_sound[6] == 4
+    );
     return openrac::test::result();
 }

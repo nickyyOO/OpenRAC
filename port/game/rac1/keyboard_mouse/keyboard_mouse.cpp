@@ -31,6 +31,7 @@
 
 #include "discs.h"
 #include "game/common/keyboard_mouse/core.hpp"
+#include "game/common/keyboard_mouse/pause_pages.hpp"
 #include "game/rac1/host/prompt_spots.h"
 #include "game/rac1/keyboard_mouse/menus.hpp"
 #include "openrac/games/rac1.hpp"
@@ -127,6 +128,8 @@ const kbm_disc* s_disc = nullptr;
 
 // The player's settings, read by load() and again when they change (on_settings).
 kbm::Settings s_set;
+// The pause menu's Keyboard pages.
+kbm::PausePages s_pages;
 // The game's button icons as the player's keys while the keyboard and mouse are in use.
 openrac::key_prompts::Painter s_painter;
 // Whether the lock-strafe mod is loaded: the strafe key presses L2 only then. Asked at the first
@@ -1197,6 +1200,12 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     }
 
     weapons(t);
+    // A key being taken on the pause menu's page presses nothing (pause_pages.hpp).
+    if (s_pages.keys_quiet(*in)) {
+        v = kbm::Virtual{};
+        s_pulses.clear();
+    }
+
     s_pad = v;
     kbm::paint_prompts(
         *s_mod,
@@ -1416,6 +1425,19 @@ void read_settings(openrac::Mod& mod) {
     s_set = kbm::read_settings(mod, kTicksPerSecond);
 }
 
+// The pause menu's Keyboard row and its pages (pause_pages.hpp), after the game's Camera row (the
+// Options list has no Controls row; "Keyb. and Mouse" is wider than the list): the settings every
+// game has, Change keys and the reset.
+
+void add_pause_pages(openrac::Mod& mod) {
+    kbm::PausePages::Game game;
+    game.name = "rac1";
+    game.item = "Keyboard";
+    game.settings = &s_set;
+    game.reread = read_settings;
+    s_pages.add(mod, game);
+}
+
 // Puts everything the keys and the mouse hold back to rest, as at the first tick.
 void reset_state() {
     s_pad = kbm::Virtual{};
@@ -1497,6 +1519,7 @@ void load(openrac::Mod& mod) {
     mod.take_input(OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE);
     // Changed in the game's menu or the launcher while it runs: used from the next tick.
     mod.on_settings([] { read_settings(*s_mod); });
+    add_pause_pages(mod);
     mod.on_pad([](int port, std::uint8_t* report, int size) { on_pad(port, report, size); });
     mod.hook<rac1::FollowCamera_ApplyOverrides>([](auto original, std::uint32_t camera) {
         camera_overrides(original, camera);
