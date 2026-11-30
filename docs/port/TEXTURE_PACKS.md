@@ -231,7 +231,9 @@ OpenRAC loads PNG and DDS replacements (DXT1, DXT3, DXT5, and 32-bit RGB/RGBA).
 A picture the cache lacks is read on another thread, and the original shows until it is
 ready (setting `pcsx2_pack_background`, on by default). The cache holds 512 MB (256 MB on
 Android). `pcsx2_pack_precache` reads the pack at the start, smallest files first, into a
-bigger cache (2 GB; 512 MB on Android). Both switches are also in the Developer tab.
+bigger cache (2 GB; 512 MB on Android). Both switches are also in the Developer tab
+("PCSX2 pack: load in background", "PCSX2 pack: load all at start"). They change only
+the PCSX2 pack: a regular pack always loads as described in **Size and speed**.
 Regular OpenRAC texture packs take priority. Region names containing only
 dimensions (`-rWxH`), dedicated mip levels, and other GS pixel formats still
 use the original textures. Some older level exports lost raw palette alpha values above

@@ -258,13 +258,14 @@ constexpr Entry kEntries[] = {
      "Shows or hides the texture pack's pictures, to compare them with the game's. Menus and the "
      "font change at once; world textures change at the next level."},
     {Id::TexturePackBackground, Tab::Developer, "Textures", kSwitch, A,
-     "Load PCSX2 pack in background",
-     "Reads a PCSX2 pack's pictures on another thread. The original picture shows until the "
-     "new one is ready, so the game does not wait for the disk. Counts from the next start."},
+     "PCSX2 pack: load in background",
+     "Only for a PCSX2 pack. Reads its pictures on another thread: the original picture shows "
+     "until the new one is ready, so the game does not wait for the disk. Your own texture pack "
+     "needs no switch: it always reads ahead. Counts from the next start."},
     {Id::TexturePackPrecache, Tab::Developer, "Textures", kSwitch, A,
-     "Precache PCSX2 pack",
-     "Reads a PCSX2 pack's pictures at the start, smallest files first, until the cache is full. "
-     "Uses more memory. Counts from the next start."},
+     "PCSX2 pack: load all at start",
+     "Only for a PCSX2 pack. Reads its pictures at the start, smallest files first, until the "
+     "cache is full. Uses more memory. Needs the switch above. Counts from the next start."},
     {Id::LevelSelect, Tab::Developer, "Level", kAction, A, "Level select",
      "Goes to another level. Its key is in Controls, Shortcuts."},
     {Id::KeepPaused, Tab::Developer, "Time", kSwitch, A, "Keep paused",
